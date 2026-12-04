@@ -2,11 +2,11 @@
 
 为 Windows Codex / ChatGPT 桌面客户端带来悟空背景与玻璃材质，支持深色和浅色主题。内置 10 张战斗图与 3 张风景图，可用快捷键切换。
 
-**[下载 Windows 运行包](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.17/Wukong-Codex-Theme-0.18.17-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
+**[下载 Windows 运行包](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.18/Wukong-Codex-Theme-0.18.18-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
 
 ## 效果预览
 
-v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘制在原生圆角底板，正文避让也跟随实际底板；普通对话、项目条、Goal 和排队消息保留各自绘制归属。首页字标、壁纸、字体、输入框材质和原生尺寸沿用现有设置。**已获发布授权，正在完成发行验证；上方正式下载暂为 v0.18.17。** [版本状态](docs/CURRENT_GOAL.md) · [组件预览](docs/previews/README.md)
+v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘制在原生圆角底板，正文避让也跟随实际底板；普通对话、项目条、Goal 和排队消息保留各自绘制归属。首页字标、壁纸、字体、输入框材质和原生尺寸沿用现有设置。**已发布为 v0.18.18。** [版本状态](docs/CURRENT_GOAL.md) · [组件预览](docs/previews/README.md)
 
 | 深色 | 浅色 |
 | :---: | :---: |
@@ -28,4 +28,4 @@ v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘�
 
 ---
 
-[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.17.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
+[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.18.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
