@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import postcss from 'postcss';
 import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction, nativeObject } from './native-bundle-current-helper.mjs';
 import { loadNativeShell } from './native-shell-current-helper.mjs';
@@ -30,30 +31,45 @@ const sha256FileBounded = filePath => {
 const bundle = loadNativeBundle();
 const { archive } = bundle;
 
-test('local ChatGPT.exe ASAR remains the authoritative native geometry contract', () => {
+test('installed renderer ASAR remains the authoritative native geometry contract, separate from the shell', () => {
   const packageDirectory = path.dirname(path.dirname(path.dirname(archive)));
   const packageDirectoryName = path.basename(packageDirectory);
   assert.equal(provenance.schemaVersion, 1);
   assert.equal(
     path.relative(packageDirectory, archive).replaceAll('\\', '/'),
     provenance.asarRelativePath,
-    'native Codex app.asar relative path drifted; re-audit the installed package layout'
+    'native Codex renderer ASAR relative path drifted; re-audit the installed package layout'
   );
   assert.equal(
     packageDirectoryName,
     provenance.packageDirectoryName,
-    'native Codex package drifted; re-audit app.asar before changing theme selectors or geometry'
+    'native Codex package drifted; re-audit the renderer ASAR before changing theme selectors or geometry'
   );
   assert.equal(
     fs.statSync(archive).size,
     provenance.sizeBytes,
-    'native Codex app.asar size drifted; re-audit before updating the provenance lock'
+    'native Codex renderer ASAR size drifted; re-audit before updating the provenance lock'
   );
   assert.equal(
     sha256FileBounded(archive),
     provenance.sha256,
-    'native Codex app.asar hash drifted; do not reuse the previous UI baseline'
+    'native Codex renderer ASAR hash drifted; do not reuse the previous UI baseline'
   );
+
+  // The Electron shell and its package.json no longer share an archive with
+  // the renderer. Check both identities without treating the shell as UI input.
+  assert.equal(provenance.asarRelativePath, 'app/resources/webview.asar');
+  assert.equal(provenance.shellArchive.asarRelativePath, 'app/resources/app.asar');
+  const shellArchive = path.join(packageDirectory, provenance.shellArchive.asarRelativePath);
+  assert.notEqual(shellArchive, archive, 'renderer and shell must have distinct provenance');
+  assert.equal(fs.statSync(shellArchive).size, provenance.shellArchive.sizeBytes,
+    'native shell size drifted; re-audit installed package identity');
+  assert.equal(sha256FileBounded(shellArchive), provenance.shellArchive.sha256,
+    'native shell hash drifted; re-audit installed package identity');
+  const require = createRequire(import.meta.url);
+  const asar = require(path.join(process.env.APPDATA || '', 'npm/node_modules/asar'));
+  assert.equal(JSON.parse(asar.extractFile(shellArchive, 'package.json').toString('utf8')).version,
+    provenance.shellArchive.internalPackageVersion, 'native shell package version drifted');
 
   // The installed client now splits Rspack modules across numbered chunks.
   // Select actual interface-bearing CSS, retaining its native layer prelude.

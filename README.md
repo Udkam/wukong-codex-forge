@@ -6,13 +6,13 @@
 
 ## 效果预览
 
-悟空场景与深浅玻璃材质。v0.18.17 让正文沿输入框、Goal 和排队消息的真实外形避让，半透明输入区只透壁纸，保留圆角外和两侧正文。[版本状态](docs/CURRENT_GOAL.md) · [组件预览](docs/previews/README.md)
+v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘制在原生圆角底板，正文避让也跟随实际底板；普通对话、项目条、Goal 和排队消息保留各自绘制归属。首页字标、壁纸、字体、输入框材质和原生尺寸沿用现有设置。**已获发布授权，正在完成发行验证；上方正式下载暂为 v0.18.17。** [版本状态](docs/CURRENT_GOAL.md) · [组件预览](docs/previews/README.md)
 
 | 深色 | 浅色 |
 | :---: | :---: |
-| ![深色正文轮廓避让组件夹具](docs/previews/dark-transcript-occlusion-fixture-20261125.png) | ![浅色正文轮廓避让组件夹具](docs/previews/light-transcript-occlusion-fixture-20261125.png) |
+| ![深色新版首页输入框组件夹具](docs/previews/dark-native-composer-corners-fixture-20261204.png) | ![浅色新版首页输入框组件夹具](docs/previews/light-native-composer-corners-fixture-20261204.png) |
 
-预览由 Windows Codex 26.1120.5083.0 的原生结构、样式及示例内容生成，属于组件夹具，并非实际聊天截图。输入框的现有透明度、字体、尺寸和背景模糊设置保持；具体检查与用户确认范围见 [验证记录](docs/VALIDATION.md)。
+预览由当前安装包的真实输入组件、原生 CSS 和示例内容生成，属于组件夹具，并非实际聊天截图。实机读取和用户确认范围见 [验证记录](docs/VALIDATION.md)。
 
 ## 开始使用
 
@@ -28,4 +28,4 @@
 
 ---
 
-[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.16.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
+[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.17.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)

@@ -80,22 +80,43 @@ const loadProjectNative = () => {
 
 const markup = native => {
   const { harness, registry, railContext, composerContext } = native;
-  harness.contexts.set(composerContext, { isHome: true, expansion: null, homeMode: undefined });
+  assert.ok(native.composerClasses.HomeComposer, 'Identify the actual home Root through its audited native class map');
+  const hadComposer = harness.contexts.has(composerContext), previousComposer = harness.contexts.get(composerContext);
+  const hadRail = harness.contexts.has(railContext), previousRail = harness.contexts.get(railContext);
   harness.contexts.set(railContext, { embedded: false, placement: 'above', shouldUseReducedMotion: true });
   try {
     const buttons = ['此计算机', '选择项目'].map((children, index) => native.renderButton({ id: `project-${index}`, children,
       'data-composer-navigation-target': index ? 'workspace-project' : 'workspace-host', color: 'ghost', size: 'composer' }));
+    const homeOptions = { actionBar: { isVisible: true, isHidden: false, children: buttons },
+      actionBarPosition: 'above', surfaceVariant: 'default' };
+    // The source renderer publishes radiusVariant, clipping and density as well
+    // as isHome. Capture that actual Provider value before rendering its Body;
+    // a partial handmade context silently omits the native rounded-surface class.
+    const jsxTransport = harness.modules.ABep, originalJsx = jsxTransport.jsx;
+    let actualContext;
+    jsxTransport.jsx = (tag, props) => {
+      if (tag === composerContext) actualContext = props.value;
+      return originalJsx(tag, props);
+    };
+    try { native.renderHome({ ...homeOptions, children: null }); }
+    finally { jsxTransport.jsx = originalJsx; }
+    assert.ok(actualContext?.isHome && actualContext.radiusVariant,
+      'The real home Root publishes the complete native Body context');
+    harness.contexts.set(composerContext, actualContext);
     const body = native.renderComposerBody({ layout: 'multiline', children: [
       native.renderComposerRoot.Input({ children: element('textarea', { id: 'editor', rows: 2, 'aria-label': 'Fixture message' }) }),
       element('div', { id: 'body-controls', children: native.renderButton({ id: 'send', size: 'composer', color: 'ghost', children: '发送' }) })
     ] });
-    const home = native.renderHome({ actionBar: { isVisible: true, isHidden: false, children: buttons }, actionBarPosition: 'above',
-      surfaceVariant: 'default', children: body });
+    assert.ok(body.props.className.split(/\s+/).includes(native.composerClasses.HomeDefaultSurface),
+      'The actual multiline home Body keeps its native rounded-surface class');
+    const home = native.renderHome({ ...homeOptions, children: body });
     const identify = tree => {
       if (!tree || typeof tree !== 'object') return;
       if (Array.isArray(tree)) return tree.forEach(identify);
       const p = tree.props;
-      if (p?.['data-composer-utility-bar-variant'] === 'home') p.id = 'composer';
+      // The current renderer retains the native home CSS owner but no longer
+      // emits data-composer-utility-bar-variant on its layout-only Root.
+      if (p?.className?.split(/\s+/).includes(native.composerClasses.HomeComposer)) p.id = 'composer';
       if (p?.['data-composer-body'] !== undefined) p.id = 'composer-body';
       if (p?.['data-composer-rail'] !== undefined) p.id = 'project-rail';
       if (p?.['data-composer-utility-rail'] !== undefined) p.id = 'project-item';
@@ -113,7 +134,8 @@ const markup = native => {
     });
     return quotaHtml([home, element('div', { id: 'independent', children: independent })]);
   } finally {
-    harness.contexts.delete(railContext); harness.contexts.delete(composerContext);
+    if (hadRail) harness.contexts.set(railContext, previousRail); else harness.contexts.delete(railContext);
+    if (hadComposer) harness.contexts.set(composerContext, previousComposer); else harness.contexts.delete(composerContext);
   }
 };
 
@@ -155,6 +177,9 @@ test('native home project rail retains the slot, attached tuck and independent p
         assert.equal(await page.locator('#project-slot #project-rail #project-item #project-scroll').count(),1);
         assert.equal(await page.locator('#composer #composer-body').count(),1);
         const baseline = await capture(page);
+        assert.equal(baseline.composer.geometry[7], '0px', 'The native home Root stays a square layout-only carrier');
+        assert.ok(Number.parseFloat(baseline['composer-body'].geometry[7]) > 0,
+          'The actual native Body has rounded corners before applying the theme');
         assert.equal(baseline['project-item'].contained,true); assert.equal(baseline['project-item'].framed,false);
         assert.equal(baseline['project-item'].state,'present');
         assert.equal(baseline['project-rail'].tuck,baseline['project-rail'].spacing,'Native attached tuck equals its spacing token');
@@ -200,7 +225,7 @@ test('native home project rail retains the slot, attached tuck and independent p
           const labelFill = mode === 'dark' ? 'rgba(12,20,28,.6)' : 'rgba(247,249,251,.8)';
           await page.setContent(fixture(native,mode,html,`#root{background:linear-gradient(${veil},${veil}),url(data:image/jpeg;base64,${image}) center 55% / cover no-repeat}#fixture-label{padding:4px 6px;border-radius:6px;background:${labelFill}}`));
           await page.evaluate(()=>document.documentElement.classList.add('forge-ink-mountain'));
-          await page.locator('main').screenshot({path:path.join(previewDirectory,`${mode}-project-rail-compositing-fixture-20261124.png`)});
+          await page.locator('main').screenshot({path:path.join(previewDirectory,`${mode}-project-rail-compositing-fixture-20261204.png`)});
         } finally { await page.close(); }
       }
     }

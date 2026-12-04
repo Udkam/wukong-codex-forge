@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test';
 import postcss from 'postcss';
 import { PNG } from 'pngjs';
 import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
+import { loadQuotaNative } from './native-quota-current-helper.mjs';
 import { makeApplyExpression, makeStyleUpdateExpression } from '../runtime/injection-plan-v13.mjs';
 
 fs.mkdirSync(new URL('../artifacts/test-runs/native-boundary-20260920/',import.meta.url),{recursive:true});
@@ -49,7 +50,7 @@ const loadNative = () => {
   }) };
   const topMenu = harness.load(panelRecord.id)[panelExport]({ padded: false, className: 'composer-home-top-menu' }).props.className;
   assert.ok(topMenu.split(/\s+/).includes('bg-surface-elevated-secondary'), 'Native home suggestion panel paint owner changed');
-  return { archive:bundle.archive, css, rootClass:family('ComposerLayoutRoot'), bodyClass:family('ComposerLayoutBody'), topMenu, effortClass:family('ModelPickerTriggerEffortText'), codeSurfaceClass:family('CodeSurface'), stickyCodeBarClass:family('StickyActionBar'), codeBlockSource:code.source, codeBlockAST:code.ast };
+  return { archive:bundle.archive, css, composerClasses:loadQuotaNative().composerClasses, topMenu, effortClass:family('ModelPickerTriggerEffortText'), codeSurfaceClass:family('CodeSurface'), stickyCodeBarClass:family('StickyActionBar'), codeBlockSource:code.source, codeBlockAST:code.ast };
 };
 const native = loadNative();
 
@@ -356,7 +357,16 @@ test('current client CSS: native geometry/semantic colours, home paint boundarie
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
-    const composer = (id, mode, utility) => `<div id="${id}" class="${native.rootClass}" data-composer-layout="${mode}" data-composer-radius-variant="default" data-composer-surface-variant="default" data-composer-utility-bar-variant="${utility}"><div class="${native.bodyClass}" data-composer-body data-composer-layout="${mode}"><div class="p-3"><span class="text-warning">完全访问</span><span data-codex-intelligence-trigger="true"><span id="${id}-ultra" class="${native.effortClass}" data-reasoning-effort="ultra" data-max-effort="true">Ultra</span></span><button class="rounded-full bg-composer-primary text-composer-primary p-2">发送</button><button class="rounded-full text-default p-2">取消</button><div contenteditable="true" role="textbox" class="text-default">测试输入</div></div></div></div>`;
+    // Match the current Root/Body paint split; there is no utility-bar DOM
+    // marker. The full presentation/ownership matrix is protected separately
+    // by native-composer-variants using the installed component factories.
+    const composer = (id, mode, utility) => {
+      const c=native.composerClasses, home=utility==='home';
+      const root=[c.ComposerLayoutRoot,c.StandardComposer,c.DarkSurfaceBackground,c.BackdropEligible,
+        ...(home?[c.HomeComposer]:[c.ComposerSurface,c.DefaultSurface])].filter(Boolean).join(' ');
+      const body=[c.ComposerLayoutBody,...(home?[c.ComposerSurface,c.HomeDefaultSurface]:[c.ClippedBody])].join(' ');
+      return `<div id="${id}" class="${root}" data-composer-layout="${mode}" data-composer-radius-variant="default" data-composer-surface-variant="default"><div class="${body}" data-composer-body data-composer-layout="${mode}"><div class="p-3"><span class="text-warning">完全访问</span><span data-codex-intelligence-trigger="true"><span id="${id}-ultra" class="${native.effortClass}" data-reasoning-effort="ultra" data-max-effort="true">Ultra</span></span><button class="rounded-full bg-composer-primary text-composer-primary p-2">发送</button><button class="rounded-full text-default p-2">取消</button><div contenteditable="true" role="textbox" class="text-default">测试输入</div></div></div></div>`;
+    };
     await page.setContent(`<html data-theme="dark" data-codex-os="win32" data-codex-window-type="electron"><head><style>${native.css}</style><style>#fixtures{padding:24px;width:900px;display:grid;gap:20px}.native-preview{width:320px}#scheduler{padding:10px}#scheduler input{height:32px}#scheduler::after{content:'';position:absolute;top:100%;height:32px;background:linear-gradient(#333,transparent)}</style></head><body><div id="fixtures">${composer('thread','multiline','default')}${composer('chat','single-line','home')}${composer('work','multiline','home')}<div id="scheduler" class="sticky z-30 bg-surface"><div class="rounded-full bg-surface-elevated border border-default"><input id="scheduled-page-search" class="text-default"></div></div><div id="preview" class="native-preview w-80 rounded-xl bg-surface-elevated-secondary/95 p-2 text-sm text-default shadow-xl-spread">侧边预览，正文中的 Ultra 不能染色</div><div id="goal" data-composer-rail-item="present" class="rounded-t-2xl bg-surface-elevated-secondary text-default p-2">目标已停滞</div><div id="queue" data-composer-rail-item="present" class="rounded-t-2xl bg-surface-elevated-secondary text-default p-2">排队消息</div><div id="menu" role="menu" class="rounded-xl bg-surface-elevated-secondary p-2 text-default">重命名 <span class="text-warning">警告</span></div><div id="add" class="${native.topMenu}"><span class="text-default">添加插件</span></div><p class="text-default">正文 Ultra，已处理、正在重新连接</p><p class="text-secondary">运行了命令</p></div></body></html>`);
     const read = () => page.evaluate(() => [...document.querySelectorAll('#fixtures,#fixtures *')].map(e => {
       const s = getComputedStyle(e), r = e.getBoundingClientRect();

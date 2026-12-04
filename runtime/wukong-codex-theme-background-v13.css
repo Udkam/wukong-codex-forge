@@ -232,17 +232,31 @@
 ):not([data-composer-drag-active]) {
   --composer-layout-surface-backdrop-filter: none !important;
 }
+/* ComposerSurface owns native fill, shadow and rounding. Current home roots
+ * no longer expose utility-bar-variant, and a hosted body can have one native
+ * relative transport wrapper. Keep that layout frame free of surface paint. */
 :root.forge-ink-mountain :is(
   :is(
     [data-composer-surface-variant="default"],
     [data-composer-surface-variant="opaque"],
     [data-composer-surface-variant="secondary"]
-  ):not([data-composer-drag-active]):not([data-composer-utility-bar-variant="home"]),
+  ):not([data-composer-drag-active]):is(
+    .composer-surface-chrome, [class^="ComposerSurface-"], [class*=" ComposerSurface-"]
+  ),
   :is(
     [data-composer-surface-variant="default"],
     [data-composer-surface-variant="opaque"],
     [data-composer-surface-variant="secondary"]
-  )[data-composer-utility-bar-variant="home"]:not([data-composer-drag-active]) > [data-composer-body]
+  ):not([data-composer-drag-active]) > [data-composer-body]:is(
+    [class^="ComposerSurface-"], [class*=" ComposerSurface-"]
+  ),
+  :is(
+    [data-composer-surface-variant="default"],
+    [data-composer-surface-variant="opaque"],
+    [data-composer-surface-variant="secondary"]
+  ):not([data-composer-drag-active]) > .relative:not([data-composer-surface-variant]) > [data-composer-body]:is(
+    [class^="ComposerSurface-"], [class*=" ComposerSurface-"]
+  )
 ) {
   background-image: var(--forge-glass-highlight) !important;
 }

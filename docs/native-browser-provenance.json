@@ -1,34 +1,40 @@
 {
   "schemaVersion": 1,
   "scope": "browser only",
-  "installationDirectoryVersion": "26.1120.5083.0",
-  "packageDirectoryName": "OpenAI.Codex_26.1120.5083.0_x64__2p2nqsd0c76g0",
-  "internalPackageVersion": "26.1120.41243",
-  "asarRelativePath": "app/resources/app.asar",
-  "sizeBytes": 402894214,
-  "asarSha256": "7b5175d7932e26f8fca91fb0b25bc85e424304ce368c8ce21a68b1be2c174b28",
-  "capturedAt": "2026-11-25",
-  "captureMode": "read-only installed browser body-portal source audit; active entrypoint/resolver and exact assets verified without live browser interaction",
+  "installationDirectoryVersion": "26.1123.13983.0",
+  "packageDirectoryName": "OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0",
+  "internalPackageVersion": "26.1123.101703",
+  "asarRelativePath": "app/resources/webview.asar",
+  "sizeBytes": 374771629,
+  "asarSha256": "5609ffc31be92c3fea3193bec625386595bdb74b84c48916c096d6ebe191c578",
+  "shellArchive": {
+    "asarRelativePath": "app/resources/app.asar",
+    "sizeBytes": 25459599,
+    "sha256": "3242972EDAA620CCB7D50A7BD5CC6C62815D0334ADE4303808911E483AE8AED9",
+    "internalPackageVersion": "26.1123.101703"
+  },
+  "capturedAt": "2026-12-04",
+  "captureMode": "read-only installed browser body-portal source audit; active renderer entrypoint/resolver and exact assets verified; shell package identity recorded separately",
   "assets": {
     "javascript": {
-      "member": "webview/assets/async/366996.9782070574.js",
-      "bytes": 2255999,
-      "sha256": "1dd4d5a2594c01f3399e1fb40258998d358062455f7f48e28a7b703730624c7b"
+      "member": "webview/assets/async/992878.a005cf454b.js",
+      "bytes": 2234191,
+      "sha256": "d9d4686a5f042e38aa42329d6dd93929b7ea936943193cebe807ab033d2485cf"
     },
     "stylesheet": {
-      "member": "webview/assets/async/4ff0598cbb79.css",
-      "bytes": 1504867,
-      "sha256": "0e7eba62b39b4521dd244cdefd79b19864da237a3cead6c14bc92c93da92e875"
+      "member": "webview/assets/async/c3db79ed303e.css",
+      "bytes": 1520040,
+      "sha256": "203b3c27ee053e2e42bdfc2b52526e7f1727e62dbf3934c33f0e3c9dde125f5b"
     },
     "entrypoint": {
       "member": "webview/index.html",
-      "bytes": 12740,
-      "sha256": "056c25c498fc5ee1e6bda81b5f52d084a7a6d79d810ee17fdc772366e4ba7da7"
+      "bytes": 12946,
+      "sha256": "cb51e336d8fffddee74294a8b0908cfd54cc6cc8c7d99ff5c5ba6942be16dcbb"
     },
     "runtime": {
-      "member": "webview/assets/348410.477a16d4d9.js",
-      "bytes": 283528,
-      "sha256": "c52f209122c36cb7822b2d74fc4e800d14e27672da815ea5bff22e75826dad12"
+      "member": "webview/assets/348410.edd33fd3e8.js",
+      "bytes": 278382,
+      "sha256": "fd20e67b041f0a6048f24297fbd256169274876e8c991df6b4c1bc1d6f637610"
     }
   }
 }

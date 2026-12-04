@@ -104,14 +104,17 @@ export const loadPopoverNative = archive => {
   const editor = nativeFunction(editorRecord, 'visualization.annotationControls.title');
   const editorPopover = editor.nodes.find(node => node.type === 'CallExpression' && importedCall(editorRecord, node, popoverRecord.id, popAlias) && prop(node.arguments[1], 'unstyled'));
   const innerFloating = editor.nodes.find(node => node.type === 'CallExpression' && importedCall(editorRecord, node, floatingRecord.id, floatAlias));
-  const surfaceCall = classCall(editor, argument => /^surface-[\w-]+$/.test(text(argument)));
   const reaches = aliases(editor.ast);
-  assert.ok(editorPopover && innerFloating && surfaceCall && reaches(prop(innerFloating.arguments[1], 'className'), surfaceCall),
-    'Native Design controls inner FloatingSurface ownership changed');
-  const editorClasses = surfaceCall.arguments.map(text).filter(Boolean).join(' ');
-  const editorSurface = surfaceCall.arguments.map(text).find(value => /^surface-[\w-]+$/.test(value));
-  assert.ok(bundle.stylesheetAssets([`.${editorSurface}{--radius-token-composer-single-line:`]).length,
-    'Native Design controls must retain its native composer radius token');
+  assert.ok(editorPopover && innerFloating, 'Native Design controls inner FloatingSurface ownership changed');
+  const editorClass = prop(innerFloating.arguments[1], 'className'), editorClasses = text(editorClass);
+  assert.equal(editorClass?.type, 'Literal', 'Native editor surface keeps its current literal layout classes');
+  assert.ok(['flex','min-h-0','flex-1','flex-col','overflow-hidden'].every(token => editorClasses.split(/\s+/).includes(token)),
+    'The real inner surface must retain its current layout and clipping');
+  // The old editor-specific surface class and radius override were removed.
+  // The actual shared FloatingSurface now owns the native inset and radius.
+  const editorSurface = floatingClasses.floatingSurface;
+  assert.ok(bundle.stylesheetAssets([`.${editorSurface}{--floating-panel-inset:`, 'border-radius:var(--floating-panel-radius)']).length,
+    'Native Design controls must retain the shared FloatingSurface radius');
 
   const toolbarRecord = one(['pointer-events-auto flex w-fit max-w-full overflow-hidden']);
   const toolbar = nativeFunction(toolbarRecord, 'pointer-events-auto flex w-fit max-w-full overflow-hidden');
@@ -156,9 +159,13 @@ export const loadPopoverNative = archive => {
   assert.ok(avatarMaterialCall, 'Native independent avatar dismiss material changed');
   const avatarDismiss = nativeFunction(avatarRecord, avatarMaterialCall.start);
   const avatarButton = prop(avatarMaterialCall.arguments[1], 'children');
+  const sharedButton = one(['no-drag cursor-interaction items-center select-none', 'iconCircleSm:', 'ghostActive:']);
+  const avatarButtonTag = avatarButton?.arguments?.[0];
   assert.ok(avatarButton?.type === 'CallExpression' &&
-    bundle.imports(avatarRecord)[avatarButton.arguments[0]?.object?.name]?.id === 'Sm6l' &&
-    key(avatarButton.arguments[0]?.property) === '$', 'Native avatar material must directly own the shared Button');
+    bundle.imports(avatarRecord)[avatarButtonTag?.object?.name]?.id === sharedButton.id &&
+    bundle.exports(sharedButton)[key(avatarButtonTag?.property)] &&
+    nodes(sharedButton.ast).some(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'button' && prop(node.arguments[1], 'disabled')),
+    'Native avatar material must directly own the actual shared Button renderer');
   assert.ok(!avatarDismiss.nodes.some(node => importedCall(avatarRecord, node, popoverRecord.id, popAlias)),
     'The native avatar dismiss control must remain independent of Popover');
   const renderAvatarDismiss = options => renderAvatarMaterial({

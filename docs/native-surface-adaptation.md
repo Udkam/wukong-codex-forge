@@ -1,14 +1,24 @@
 # 原生 UI 与主题替换接口
 
+## 新版输入框的实际绘制归属（2026-12-04，v136）
+
+原生来源为 Windows Codex 26.1123.13983.0 的 `webview.asar`，壳身份另由 `app.asar` 记录。当前 osar 输入组件的语义 CSS map 中，ComposerSurface 独占原生 fill、backdrop 和 shadow。普通对话由 Root 持有此类；首页由 Body 持有，Root 是透明布局层，且已移除 `data-composer-utility-bar-variant`。注册的 `--composer-surface-border-radius` 不继承，首页 Root 的 0px 不是实际底板圆角。
+
+高光只作用 default／opaque／secondary 且非 drag 的实际 ComposerSurface，按普通 Root、直接 Body 或一个原生 relative transport 包装下的 Body 三种已审计关系识别；不按编译 hash 固定匹配，不扩大到任意后代，不给布局层补尺寸或圆角。inline、document、drag 继续使用各自原生反馈。主题材料变量沿原生接口传递，输入框尺寸、字形、corner-shape、透明度和滤镜参数保持原有值。
+
+正文轮廓测量同样选择实际 ComposerSurface Body；以其最近的 data-composer-surface-variant 确认归属，防止借用嵌套输入区的底板。Goal 和队列仍采用真实 Rail.Item 与 overflow 祖先共同生成 clipPath。原有滚动缓存、resize、释放事件与恢复清理继续保留。单多行、附件、直接／托管首页和父子布局由当前原生展示组件及 CSS 回归保护；实机确认范围见 [验证记录](VALIDATION.md)。
+
+同版本相邻组件复查沿用实际材料归属：新标签页的底部物理 padding 已移到内层内容，滚动根只保留 scroll inset；Pane 展示组件改为工作区内局部函数。Design controls 仍是透明 Popover 外壳内的单个 FloatingSurface，原生已删除的专属 surface／半径覆盖改由共享原生表面圆角承担。Goal 图标的单路径字符串改为单元素静态数组，设置行的箭头图标使用新的纯展示创建器。这些变化只迁移回归输入与源合同，不增加产品背景层或覆盖尺寸。
+
 ## 正文与输入区的轮廓隔离（2026-11-25，v135）
 
-当前 Windows Codex 26.1120.5083.0 的 ThreadScrollLayout 在普通布局中将 transcript wrapper 和 footer 放在同一滚动容器内，compact 布局则将 footer 放在外部。依据直接子节点的 data-thread-user-message-navigation-content 识别正文 wrapper，不给滚动容器或 footer 加遮罩。
+2026-11-25 审计的 Windows Codex 26.1120.5083.0 中，ThreadScrollLayout 在普通布局中将 transcript wrapper 和 footer 放在同一滚动容器内，compact 布局则将 footer 放在外部。依据直接子节点的 data-thread-user-message-navigation-content 识别正文 wrapper，不给滚动容器或 footer 加遮罩。
 
 遮罩是滚动视口大小的 SVG luminance 图：白色保留正文，黑色路径取自真实 composer surface 和 rail Item 的边界及四角半径。半径按 CSS 的统一缩放规则归一化。原生 attached Rail 的 Item 通常没有自身圆角，可见顶角属于 overflow:clip 的 Rail 外层；因此每条黑路径同时与真实祖先的 overflow 裁切求交，包括 portal target 的层级。重叠黑路径形成遮挡区域的并集，保留输入区两侧和圆角外正文。
 
 布局刷新或现有 ResizeObserver 回调缓存轮廓与坐标。passive scroll 回调只读取 scrollTop，并合并到一次 requestAnimationFrame 更新 mask-position；不读取布局或遍历消息。输入框的尺寸、材质、滤镜和原生滚动范围保持。专用释放事件允许原生恢复在 runtime 对象丢失时仍移除滚动监听、排队帧与自有属性。原生资料、Dots、首页及无 footer 的嵌套滚动区不靠首个子节点猜测匹配。
 
-当前适配运行时为 v134-status-rail-compositing，原生来源为 Windows Codex 26.1117.4957.0。状态条与标签页绘制调整概览见 [v0.18.16 发行说明](RELEASE_0.18.16.md)，验证范围见 [验证记录](VALIDATION.md)。
+状态条与标签页既有调整见 [v0.18.16 发行说明](RELEASE_0.18.16.md)，当前开发状态与实际验证范围见 [验证记录](VALIDATION.md)。
 
 ## 状态条实际材质表面的背景采样（2026-11-24，v134）
 

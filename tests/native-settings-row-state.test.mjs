@@ -76,9 +76,6 @@ const loadRows=()=>{
   assert.ok(dividerClass.includes('after:pointer-events-none')&&dividerClass.includes('after:h-px'));
   const card=one(bundle.findModules(['--settings-surface-background','recommendation']),'Native SettingsCard changed');
   const cardExport=Object.keys(bundle.exports(card))[0];
-  const iconModules=['ESTr','ZWS5','RyCm','Y62k','HOLv','gT86','yX0s','GCsp','lCMb','UxN3','FyDI'];
-  const harness=presentationHarness(bundle,[row.id,wrappers.id,expand.id,divider.id,card.id,...iconModules]);
-  const renderEntry=harness.load(wrappers.id)[wrapperExport],renderTrigger=harness.compile(trigger),renderExpand=harness.load(expand.id)[expandExport],renderCard=harness.load(card.id)[cardExport];
   const customArrowCall=one(nodes(prop(caller.call.arguments[1],'trailing')).filter(node=>node.type==='CallExpression'&&key(node.arguments[0]?.property)==='uM3'),'Actual current settings entry chevron call changed');
   const iconRecord=bundle.module(bundle.imports(caller.record)[customArrowCall.arguments[0].object.name].id);
   const iconAlias=bundle.exports(iconRecord)[key(customArrowCall.arguments[0].property)];
@@ -86,6 +83,44 @@ const loadRows=()=>{
   assert.equal(iconFactory?.type,'CallExpression');
   const factoryMember=hookMember(iconFactory),presetMember=iconFactory.arguments[0];
   const factoryImport=bundle.imports(iconRecord)[factoryMember.object.name],presetImport=bundle.imports(iconRecord)[presetMember.object.name];
+  const factoryRecord=bundle.module(factoryImport.id),presetRecord=bundle.module(presetImport.id);
+  // The compiler now inlines require() at this exact preset factory call.
+  // Bind that call to the module require parameter rather than treating every
+  // string literal or a historical namespace alias as an imported module.
+  const presetCall=one(ownNodes(presetRecord.ast).filter(node=>node.type==='VariableDeclarator'&&
+    node.init?.type==='CallExpression'&&text(prop(node.init.arguments[0],'name'))==='chevron-right-md-light-16'),
+    'The real chevron descriptor must remain the actual native factory input').init;
+  const descriptorMember=hookMember(presetCall),descriptorRequire=descriptorMember?.object;
+  assert.equal(descriptorRequire?.type,'CallExpression','Native chevron descriptor creator is an inline module import');
+  assert.equal(descriptorRequire.callee.name,presetRecord.ast.params[2].name,'Inline descriptor import must use the actual native require parameter');
+  assert.equal(descriptorRequire.arguments.length,1);
+  assert.equal(descriptorRequire.arguments[0].type,'Literal');
+  const descriptorRecord=bundle.module(text(descriptorRequire.arguments[0]));
+  assert.ok(bundle.exports(descriptorRecord)[key(descriptorMember.property)],'The inline preset creator must resolve to a native exported renderer');
+  const presetCreators=[{id:descriptorRecord.id}];
+  assert.ok(descriptorRecord.source.includes('icon preset')&&descriptorRecord.source.includes('getSvgBodyMarkup'),
+    'The current icon descriptor creator retains validation and SVG normalization');
+  assert.ok(factoryRecord.source.includes('createElementNS')&&factoryRecord.source.includes('svgProps'),
+    'The current icon factory remains the native SVG presentation transport');
+  const nestedCall=one(nodes(history.ast).filter(node=>node.type==='CallExpression'&&node.arguments[0]?.name===trigger.ast.id.name&&text(prop(node.arguments[1],'variant'))==='nested'),'Native nested Import call changed');
+  const nested=nativeFunction(history,nestedCall.start);
+  const nestedIconCall=one(nested.nodes.filter(node=>node.type==='CallExpression'&&prop(node.arguments[1],'asset16')&&prop(node.arguments[1],'legacyIcon')),'Native nested icon branches changed');
+  const nestedImport=bundle.imports(history)[nestedIconCall.arguments[0].object.name],asset=prop(nestedIconCall.arguments[1],'asset16'),legacy=prop(nestedIconCall.arguments[1],'legacyIcon');
+  const nestedPresetImport=bundle.imports(history)[asset.object.name],nestedPresetRecord=bundle.module(nestedPresetImport.id);
+  const nestedPresetCall=one(ownNodes(nestedPresetRecord.ast).filter(node=>node.type==='VariableDeclarator'&&
+    node.init?.type==='CallExpression'&&text(prop(node.init.arguments[0],'name'))==='chevron-right-lg-light-16'),
+    'Native nested Import must retain its actual larger chevron preset').init;
+  const nestedDescriptorMember=hookMember(nestedPresetCall),nestedDescriptorRequire=nestedDescriptorMember?.object;
+  assert.equal(nestedDescriptorRequire?.type,'CallExpression');
+  assert.equal(nestedDescriptorRequire.callee.name,nestedPresetRecord.ast.params[2].name);
+  assert.equal(text(nestedDescriptorRequire.arguments[0]),descriptorRecord.id,'Both native chevrons must use the same audited descriptor creator');
+  // Audited current descriptor, SVG-prefix/alignment helpers and renderer only.
+  // The application caller itself never executes, and no shared allowlist grows.
+  const iconModules=['ESTr','ZWS5','RyCm','Y62k','HOLv','gT86','yX0s','GCsp','lCMb','UxN3','FyDI',factoryImport.id,presetImport.id,nestedPresetRecord.id,
+    ...Object.values(bundle.imports(factoryRecord)).map(ref=>ref.id),...presetCreators.map(ref=>ref.id),
+    ...Object.values(bundle.imports(descriptorRecord)).map(ref=>ref.id)];
+  const harness=presentationHarness(bundle,[row.id,wrappers.id,expand.id,divider.id,card.id,...iconModules]);
+  const renderEntry=harness.load(wrappers.id)[wrapperExport],renderTrigger=harness.compile(trigger),renderExpand=harness.load(expand.id)[expandExport],renderCard=harness.load(card.id)[cardExport];
   const preset=harness.load(presetImport.id)[key(presetMember.property)];
   assert.equal(preset.name,'chevron-right-md-light-16');assert.deepEqual([preset.canvas.width,preset.canvas.height],[16,16]);
   const CustomArrow=harness.load(factoryImport.id)[key(factoryMember.property)](preset);
@@ -94,12 +129,9 @@ const loadRows=()=>{
   const defaultIconImport=bundle.imports(history)[defaultIconCall.arguments[0].object.name];
   const ImportArrow=harness.load(defaultIconImport.id)[key(defaultIconCall.arguments[0].property)];
   const importArrowClass=one(item.nodes.map(text).filter(value=>value.startsWith('icon-2xs text-tertiary transition-transform')),'Native Import chevron classes changed');
-  const nestedCall=one(nodes(history.ast).filter(node=>node.type==='CallExpression'&&node.arguments[0]?.name===trigger.ast.id.name&&text(prop(node.arguments[1],'variant'))==='nested'),'Native nested Import call changed');
-  const nested=nativeFunction(history,nestedCall.start);
-  const nestedIconCall=one(nested.nodes.filter(node=>node.type==='CallExpression'&&prop(node.arguments[1],'asset16')&&prop(node.arguments[1],'legacyIcon')),'Native nested icon branches changed');
-  const nestedImport=bundle.imports(history)[nestedIconCall.arguments[0].object.name],asset=prop(nestedIconCall.arguments[1],'asset16'),legacy=prop(nestedIconCall.arguments[1],'legacyIcon');
   const NestedArrow=harness.load(nestedImport.id)[key(nestedIconCall.arguments[0].property)];
-  const nestedPreset=harness.load(bundle.imports(history)[asset.object.name].id)[key(asset.property)];
+  const nestedPreset=harness.load(nestedPresetImport.id)[key(asset.property)];
+  assert.equal(nestedPreset.name,'chevron-right-lg-light-16');assert.deepEqual([nestedPreset.canvas.width,nestedPreset.canvas.height],[16,16]);
   const LegacyArrow=harness.load(bundle.imports(history)[legacy.object.name].id)[key(legacy.property)];
   const nestedArrowClass=one(nested.nodes.map(text).filter(value=>value.startsWith('shrink-0 text-tertiary transition-transform')),'Nested chevron classes changed');
   const loading=bundle.module('RNul'),loadingFunction=nativeFunction(loading,bundle.exports(loading).y.start);

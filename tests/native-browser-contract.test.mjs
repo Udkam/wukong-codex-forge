@@ -30,7 +30,7 @@ const loadAsar = () => {
 };
 const asar = loadAsar();
 const skipReason = !fs.existsSync(archive)
-  ? 'the browser-audited local ChatGPT.exe app.asar is unavailable'
+  ? 'the browser-audited local renderer ASAR is unavailable'
   : !asar ? 'the read-only asar module is unavailable' : false;
 
 const memberPath = node => node?.type === 'Identifier' ? node.name
@@ -74,8 +74,16 @@ test('native in-app browser remains a body portal outside the app root', { skip:
   assert.equal(fs.statSync(archive).size, provenance.sizeBytes, drift);
 
   const read = member => asar.extractFile(archive, path.normalize(member));
-  assert.equal(JSON.parse(read('package.json').toString('utf8')).version,
+  // Renderer assets now ship in webview.asar; package identity belongs to
+  // the separate Electron shell archive, never to a fabricated renderer member.
+  const packageDirectory = path.dirname(path.dirname(path.dirname(archive)));
+  assert.equal(provenance.asarRelativePath, 'app/resources/webview.asar', drift);
+  assert.equal(provenance.shellArchive.asarRelativePath, 'app/resources/app.asar', drift);
+  const shellArchive = path.join(packageDirectory, provenance.shellArchive.asarRelativePath);
+  assert.equal(fs.statSync(shellArchive).size, provenance.shellArchive.sizeBytes, drift);
+  assert.equal(JSON.parse(asar.extractFile(shellArchive, 'package.json').toString('utf8')).version,
     provenance.internalPackageVersion, drift);
+  assert.equal(provenance.internalPackageVersion, provenance.shellArchive.internalPackageVersion, drift);
   const sources = {};
   for (const [name, asset] of Object.entries(provenance.assets)) {
     const bytes = read(asset.member);

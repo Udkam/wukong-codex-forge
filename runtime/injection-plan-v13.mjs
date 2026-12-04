@@ -79,7 +79,7 @@ export const MARK_CLASSES = [
 ];
 
 const RUNTIME_KEY = '__wukongCodexThemeRuntimeV13';
-export const RUNTIME_REVISION = 'v135-transcript-occlusion';
+export const RUNTIME_REVISION = 'v136-composer-paint-ownership';
 const RETIRED_RUNTIME_KEYS = [
   '__wukongCodexForgeRuntimeV13',
   '__wukongCodexForgeRuntimeV4',
@@ -155,9 +155,18 @@ export function createTranscriptOcclusion({ document, getComputedStyle,
     }
     // Native paint boxes, not the full-width footer, define the cutout. Black
     // paths in a luminance mask form a union even when surfaces overlap.
-    const surfaces = [...binding.layout.querySelectorAll(
+    const surfaceClass = '[class^="ComposerSurface-"], [class*=" ComposerSurface-"]';
+    const surfaces = [...new Set([...binding.layout.querySelectorAll(
       '.composer-surface-chrome, [data-composer-surface-variant], [data-composer-rail-item]')]
-      .filter(node => !binding.wrapper.contains(node));
+      .filter(node => !binding.wrapper.contains(node)).map(node => {
+        if (node.matches('.composer-surface-chrome, [data-composer-rail-item]') ||
+            node.matches(surfaceClass)) return node;
+        // Home uses a layout-only Root and a rounded ComposerSurface Body,
+        // directly or inside the native hosted transport. A nested composer
+        // owns its own body and must never stand in for this frame.
+        return [...node.querySelectorAll('[data-composer-body]')].find(body =>
+          body.matches(surfaceClass) && body.closest('[data-composer-surface-variant]') === node);
+      }).filter(Boolean))];
     const shapes = [], clips = new Map(), geometry = new Map();
     const origin = { left: content.left, top: viewport.top };
     const read = node => {

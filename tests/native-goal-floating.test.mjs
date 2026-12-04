@@ -90,12 +90,18 @@ const loadGoalNative = () => {
   const presetRef = iconFactory?.arguments[0], presetRecord = bundle.module(bundle.imports(iconRecord)[presetRef.object.name].id);
   const presetAlias = bundle.exports(presetRecord)[key(presetRef.property)];
   const presetCall = ownNodes(presetRecord.ast).find(node => node.type === 'VariableDeclarator' && node.id.name === presetAlias.name)?.init;
-  const presetObject = presetCall.arguments[0];
+  const presetObject = presetCall.arguments[0], presetBody = prop(presetObject, 'body');
+  // Current icon presets store their static SVG parts in an array. Preserve
+  // the actual single path rather than treating text(ArrayExpression) as SVG.
+  assert.equal(presetBody?.type, 'ArrayExpression', 'Native dismiss SVG body remains an explicit static part array');
+  assert.equal(presetBody.elements.length, 1, 'Native dismiss icon keeps one SVG part');
+  assert.equal(presetBody.elements[0]?.type, 'Literal', 'Native dismiss SVG must remain literal presentation data');
+  assert.equal(typeof presetBody.elements[0].value, 'string');
   const preset = { canvas: nativeObject(presetRecord, prop(presetObject, 'canvas')),
-    paint: nativeObject(presetRecord, prop(presetObject, 'paint')), body: text(prop(presetObject, 'body')) };
+    paint: nativeObject(presetRecord, prop(presetObject, 'paint')), body: text(presetBody.elements[0]) };
   assert.equal(preset.paint.kind, 'monochrome');
-  const dismissPath = preset.body.match(/^<path d="([^"]+)"/);
-  assert.ok(dismissPath, 'Native dismiss icon keeps its single path');
+  const dismissPath = preset.body.match(/^<path d="([^"]+)" fill="currentColor"\s*\/>$/);
+  assert.ok(dismissPath, 'Native dismiss icon keeps its complete monochrome single path');
   const renderStatus = harness.compile(status, {
     [member(statusGate).object.name]: { [key(member(statusGate).property)]: () => true },
     [member(localizer).object.name]: { A: () => ({ formatMessage: message => message.defaultMessage }) },
@@ -469,7 +475,7 @@ test('newly mounted and exiting native goals and queues keep the same themed pai
           }, mode);
           const queueBox = await page.locator('#queue-default').boundingBox();
           assert.ok(queueBox);
-          await page.screenshot({ path: path.join(previewDirectory, `${mode}-goal-queue-fixture-20261124.png`),
+          await page.screenshot({ path: path.join(previewDirectory, `${mode}-goal-queue-fixture-20261204.png`),
             clip: { x: 0, y: 0, width: 640, height: Math.ceil(queueBox.y + queueBox.height) } });
         }
         await page.locator('[data-composer-rail]').evaluate((rail, html) => { rail.innerHTML = html; }, parts(false));

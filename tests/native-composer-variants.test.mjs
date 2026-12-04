@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
+import { nativeFunction } from './native-bundle-current-helper.mjs';
 import postcss from 'postcss';
 import { chromium } from '@playwright/test';
 import { loadQuotaNative, quotaNativeSkip, quotaHtml, key, text, prop, nodes } from './native-quota-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const element = (tag, props) => ({ tag, props });
+const artifacts = fileURLToPath(new URL('../work/composer-corners-20261204/native-variants/', import.meta.url));
+const descendants = tree => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(descendants) : [tree, ...descendants(tree.props?.children)];
 const variants = ['default', 'opaque', 'secondary', 'inline', 'document'];
 const cases = variants.flatMap(variant => ['default', 'home'].flatMap(utility => [false, true].map(drag => ({
   variant, utility, drag, id: `${variant}-${utility}${drag ? '-drag' : ''}`, painted: !drag && ['default','opaque','secondary'].includes(variant)
@@ -14,19 +20,19 @@ const cases = variants.flatMap(variant => ['default', 'home'].flatMap(utility =>
 
 const sourceContract = native => {
   const { bundle, composerClasses, composerRoot } = native;
-  const asset = bundle.stylesheetAssets([`.${composerClasses.DocumentComposerControls}`, '[data-composer-surface-variant=document]'])[0];
+  const asset = bundle.stylesheetAssets([`.${composerClasses.DocumentActions}`, `.${composerClasses.DocumentComposer}`])[0];
   assert.ok(asset, 'Native document composer stylesheet changed');
   const rules = [];
   postcss.parse(bundle.read(asset)).walkRules(rule => rules.push(rule));
   const declaration = (selector, name, value) => rules.some(rule => rule.selector === selector &&
     rule.nodes.some(node => node.type === 'decl' && node.prop === name && node.value === value));
-  const document = `.${composerClasses.ComposerLayoutRoot}[data-composer-surface-variant=document]`;
+  const document = `.${composerClasses.ComposerLayoutRoot}.${composerClasses.DocumentComposer}`;
   assert.ok(declaration(document, '--composer-layout-surface-background', 'transparent'));
   assert.ok(declaration(document, '--composer-layout-surface-shadow', 'none'));
   assert.ok(declaration(document, 'inline-size', 'max-content'));
   assert.ok(declaration(`${document}:focus-within`, '--composer-layout-surface-background', 'var(--color-surface-secondary)'));
-  const toolbar = `${document} .${composerClasses.DocumentComposerControls}`;
-  for (const [name, value] of [['width','max-content'],['position','absolute'],['background','var(--color-surface-elevated-secondary)']]) {
+  const toolbar = `.${composerClasses.DocumentActions}`;
+  for (const [name, value] of [['width','max-content'],['position','absolute'],['background-color','var(--color-surface-elevated-secondary)']]) {
     assert.ok(declaration(toolbar, name, value), `Native document toolbar ${name} changed`);
   }
   assert.ok(rules.some(rule => rule.selector === `.${composerClasses.ComposerLayoutRoot}[data-composer-drag-active]` &&
@@ -34,7 +40,7 @@ const sourceContract = native => {
   'Native drag feedback must retain its independent translucent material');
   const registry = nodes(composerRoot.record.ast).find(node => node.type === 'ObjectExpression' && prop(node, 'AdaptiveFooter'));
   const adaptive = prop(registry, 'AdaptiveFooter');
-  assert.ok(nodes(adaptive).some(node => node.type === 'MemberExpression' && key(node.property) === 'DocumentComposerControls'),
+  assert.ok(nodes(adaptive).some(node => node.type === 'MemberExpression' && key(node.property) === 'DocumentActions'),
     'Native AdaptiveFooter must still render the independent document toolbar');
 };
 
@@ -56,29 +62,63 @@ const legacyTheme = () => {
   return sheet.toString();
 };
 
-const renderCase = (native, item) => {
+let homeRenderer;
+const actualHome = native => {
+  if (homeRenderer) return homeRenderer;
+  const records = native.bundle.findModules(['UtilityBarSlot', 'utilityBarVariant:"home"']).filter(record => record.source.length < 10000);
+  assert.equal(records.length, 1, 'The installed home layout wrapper remains source-identifiable');
+  const record = records[0], call = nodes(record.ast).find(node => node.type === 'CallExpression' && text(prop(node.arguments[1], 'utilityBarVariant')) === 'home');
+  const renderer = nativeFunction(record, call.start);
+  assert.equal(text(prop(call.arguments[1], 'surfaceOverflow')), 'visible', 'Home Root stays a visible layout carrier');
+  homeRenderer = native.harness.compile(renderer);
+  return homeRenderer;
+};
+
+// The eager presentation harness cannot mount React providers. Capture the
+// actual native Root's value first, then use precisely that value for Body.
+// This preserves the current radius/layout decisions instead of inventing a
+// partial context that would accidentally render a square fixture Body.
+const rootContext = (native, render, options) => {
+  const context = native.harness.load(native.composerRoot.record.id).k, jsx = native.harness.modules.ABep;
+  const original = jsx.jsx; let captured;
+  jsx.jsx = (tag, props) => { if (tag === context) captured = props.value; return original(tag, props); };
+  try { render({ ...options, children: null }); } finally { jsx.jsx = original; }
+  assert.ok(captured && typeof captured.isHome === 'boolean' && captured.radiusVariant, 'Native Root publishes its actual Body ownership and radius');
+  return captured;
+};
+
+const renderCase = (native, item, { section = true } = {}) => {
   const context = native.harness.load(native.composerRoot.record.id).k;
   const previous = native.harness.contexts.get(context), hadContext = native.harness.contexts.has(context);
-  native.harness.contexts.set(context, { isHome: item.utility === 'home', isDocument: item.variant === 'document',
-    canStackSingleLine: false, expansion: null, homeMode: undefined });
+  native.harness.contexts.set(context, { expansion: null, homeMode: undefined });
   try {
-    const input = native.renderComposerRoot.Input({ children: element('input', { id: `${item.id}-editor`, type: 'text', value: 'Fixture draft', size: 12 }) });
+    const home = item.utility === 'home', layout = item.layout || (home ? 'single-line' : 'multiline');
+    const rootOptions = { className: 'fixture-composer', layout: home ? 'multiline' : layout, utilityBarVariant: item.utility,
+      surfaceVariant: item.variant, isDragActive: item.drag, density: item.variant === 'document' ? 'compact' : 'default' };
+    const renderRoot = home ? actualHome(native) : native.renderComposerRoot;
+    if (home) rootOptions.actionBar = null;
+    native.harness.contexts.set(context, rootContext(native, renderRoot, rootOptions));
+    const input = native.renderComposerRoot.Input({ layout, variant: home ? 'home' : 'default', children: element('input', {
+      id: `${item.id}-editor`, type: 'text', value: 'Fixture draft', size: 12, 'aria-label': 'Fixture draft' }) });
     const button = native.renderButton({ id: `${item.id}-send`, children: 'Send', size: 'composer', color: 'ghost' });
-    const layout = item.utility === 'home' ? 'single-line' : 'multiline';
-    const children = item.variant === 'document'
-      ? native.renderComposerRoot.AdaptiveFooter({ layout, input, leadingControls: button }) : [input, button];
-    const body = native.renderComposerBody({ layout, children }); body.props.id = `${item.id}-body`;
-    const root = native.renderComposerRoot({ className: 'fixture-composer', layout, utilityBarVariant: item.utility,
-      surfaceVariant: item.variant, isDragActive: item.drag, density: item.variant === 'document' ? 'compact' : 'default', children: body });
-    root.props.id = item.id;
-    const visit = tree => {
-      if (!tree || typeof tree !== 'object') return;
-      if (Array.isArray(tree)) return tree.forEach(visit);
-      if (tree.props?.className?.split(/\s+/).includes(native.composerClasses.DocumentComposerControls)) tree.props.id = `${item.id}-toolbar`;
-      visit(tree.props?.children);
-    };
-    visit(root);
-    return `<section data-fixture="${item.id}">${quotaHtml(root)}</section>`;
+    const footer = native.renderComposerRoot.AdaptiveFooter({ layout, input, leadingControls: button });
+    const attachments = item.attachments ? native.renderComposerRoot.Attachments({ hasVisibleAttachments: true, spacing: 'default',
+      children: element('div', { id: item.id + '-attachment', style: { width: '72px', height: '54px', background: '#6d8798', borderRadius: '10px' }, children: 'Image' }) }) : null;
+    const bodyLayout = item.attachments ? 'multiline' : layout;
+    const body = native.renderComposerBody({ layout: bodyLayout, footerLayout: layout, children: [attachments, footer] });
+    body.props.id = `${item.id}-body`;
+    const transport = item.hosted ? native.harness.compile(native.surfaceRenderer)({ renderOwnSurface: false,
+      blockReason: null, showShiftOverlay: false, hasDropTargetPortal: false, children: body }) : body;
+    const tree = renderRoot({ ...rootOptions, children: transport });
+    const root = descendants(tree).find(node => node.props?.['data-composer-surface-variant'] !== undefined);
+    assert.ok(root, 'The actual native Root remains rendered'); root.props.id = item.id;
+    assert.equal(root.props['data-composer-utility-bar-variant'], undefined, 'The removed home marker must not be reintroduced by the fixture');
+    if (item.hosted) {
+      assert.equal(transport.tag, 'div'); assert.equal(transport.props.className, 'relative'); transport.props.id = item.id + '-transport';
+      assert.ok(!Object.hasOwn(transport.props, 'data-composer-surface-variant'), 'Hosted transport stays an unpainted relative wrapper');
+    }
+    for (const node of descendants(tree)) if (node.props?.className?.split(/\s+/).includes(native.composerClasses.DocumentActions)) node.props.id = `${item.id}-toolbar`;
+    return section ? `<section data-fixture="${item.id}">${quotaHtml(tree)}</section>` : quotaHtml(tree);
   } finally {
     if (hadContext) native.harness.contexts.set(context, previous); else native.harness.contexts.delete(context);
   }
@@ -131,11 +171,14 @@ test('only native painted composer variants receive glass while document, inline
       assert.notEqual(previous['document-default'].paint[0],baseline['document-default'].paint[0],'Old CSS must reproduce document overpaint');
       assert.match(previous['document-default'].paint[2],/blur\(/);
       assert.notDeepEqual(previous['default-default-drag'].paint,baseline['default-default-drag'].paint,'Old CSS must overwrite native drag feedback');
-      assert.match(previous['inline-home-body'].paint[1],/linear-gradient\(/,'Old home selector also paints the transparent inline body');
+      assert.deepEqual(previous['inline-home-body'].paint,baseline['inline-home-body'].paint,'The retired home marker no longer lets the obsolete selector reach its inline Body');
       await style.evaluate((e, css) => e.textContent=css,theme);
       const after = await capture(); compare(baseline,after,mode);
       for (const item of cases.filter(item => item.painted)) {
-        assert.deepEqual(after[owner(item)].paint,previous[owner(item)].paint,`${mode}: ${item.id} keeps its existing glass appearance`);
+        if (item.utility === 'home') {
+          assert.equal(previous[item.id].paint[1].includes('linear-gradient('), true, 'The old selector paints the square Home Root');
+          assert.deepEqual(after[owner(item)].paint.filter((_, index) => index !== 1),previous[owner(item)].paint.filter((_, index) => index !== 1),`${mode}: ${item.id} keeps its existing glass material`);
+        } else assert.deepEqual(after[owner(item)].paint,previous[owner(item)].paint,`${mode}: ${item.id} keeps its existing glass appearance`);
         assert.match(after[owner(item)].paint[1],/linear-gradient\(/);
         assert.match(after[owner(item)].paint[2],/blur\(/);
         if (item.utility === 'home') assert.deepEqual(after[item.id].paint,baseline[item.id].paint,'Home root remains layout only; body owns the glass');
@@ -154,4 +197,140 @@ test('only native painted composer variants receive glass while document, inline
     await page.locator('#document-default-editor').fill('Document editing still works');
     assert.equal(await page.locator('#document-default-editor').inputValue(),'Document editing still works');
   } finally { await browser.close(); }
+});
+
+
+// Restore only the last release's obsolete home-marker highlight selector.
+// All native DOM, radius decisions, material variables and filters remain.
+const withoutComposerHighlights = current => {
+  const sheet = postcss.parse(current); let removed = 0;
+  sheet.walkRules(rule => {
+    if (rule.selector.includes('data-composer-surface-variant') && rule.nodes.some(node =>
+      node.type === 'decl' && node.prop === 'background-image' && node.value === 'var(--forge-glass-highlight)')) {
+      rule.remove(); removed++;
+    }
+  });
+  assert.ok(removed > 0, 'The current actual-owner highlight mapping must exist');
+  return sheet;
+};
+const previousHomeHighlightTheme = () => {
+  const sheet = withoutComposerHighlights(theme);
+  sheet.append({ selector: ':root.forge-ink-mountain :is(:is([data-composer-surface-variant="default"],[data-composer-surface-variant="opaque"],[data-composer-surface-variant="secondary"]):not([data-composer-drag-active]):not([data-composer-utility-bar-variant="home"]),:is([data-composer-surface-variant="default"],[data-composer-surface-variant="opaque"],[data-composer-surface-variant="secondary"])[data-composer-utility-bar-variant="home"]:not([data-composer-drag-active]) > [data-composer-body])',
+    nodes: [{ prop: 'background-image', value: 'var(--forge-glass-highlight)', important: true }] });
+  return sheet.toString();
+};
+const homeCases = [
+  { id: 'direct-single', layout: 'single-line' },
+  { id: 'direct-multiline', layout: 'multiline' },
+  { id: 'direct-attachment', layout: 'single-line', attachments: true },
+  { id: 'hosted-single', layout: 'single-line', hosted: true },
+  { id: 'hosted-multiline', layout: 'multiline', hosted: true },
+  { id: 'hosted-attachment', layout: 'single-line', hosted: true, attachments: true }
+].map(item => ({ ...item, utility: 'home', variant: 'default', drag: false }));
+const homeFixture = (native, item, mode) => `<html data-theme="${mode}" data-forge-native-theme="${mode}" data-codex-window-type="electron" data-codex-os="win32" style="color-scheme:${mode}"><head>
+  <style>${native.css}</style><style>
+    body{margin:0;font-family:system-ui}#fixture-wallpaper{position:fixed;inset:0;background:repeating-linear-gradient(115deg,#244151 0 24px,#617e8b 24px 48px)}
+    #root{position:relative;padding:48px 28px}#home-example{width:min(720px,calc(100vw - 56px));margin:auto}
+    .fixture-composer{width:100%}#home-example input{background:transparent;color:inherit;border:0;outline:0;max-width:100%;min-height:var(--composer-editor-min-height,2.5rem)}
+  </style></head><body><div id="fixture-wallpaper" aria-hidden="true"></div><div id="root"><main id="home-example" data-codex-composer-root data-composer-placement="home">${renderCase(native,item,{section:false})}</main></div></body></html>`;
+const homeSnapshot = page => page.locator('#home-example [id]').evaluateAll(elements => Object.fromEntries(elements.map(node => {
+  const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
+  return [node.id, { geometry: [rect.x,rect.y,rect.width,rect.height,style.padding,style.margin,style.borderWidth,style.borderRadius,
+    style.cornerShape,style.overflow,style.position,style.font,style.lineHeight,style.opacity,style.pointerEvents,style.visibility,style.display],
+    paint: [style.backgroundColor,style.backgroundImage,style.boxShadow,style.backdropFilter,style.color,style.filter],
+    state: [node.getAttribute('data-composer-layout'),node.getAttribute('data-composer-radius-variant'),node.getAttribute('data-composer-surface-variant'),
+      node.getAttribute('data-visible-attachments'),node.inert,node.tabIndex,node.disabled ?? null,node.value ?? null] }];
+})));
+const cornerProbe = (page, id) => page.evaluate(id => {
+  const root = document.getElementById(id), body = document.getElementById(id + '-body');
+  const outer = root.getBoundingClientRect(), rect = body.getBoundingClientRect(), style = getComputedStyle(body);
+  const points = [];
+  // Probe fully outside the actual native 22px-or-larger home curve, away
+  // from antialiasing and editor text, without adding a guessed native radius.
+  for (let y = 1; y <= 3; y++) for (let x = 1; x <= 3; x++) points.push([Math.round(rect.x - outer.x) + x, Math.round(rect.y - outer.y) + y]);
+  return { points, nativeRadius: style.borderTopLeftRadius, nativeCorner: style.cornerShape,
+    rootRadius: getComputedStyle(root).borderTopLeftRadius,
+    rootOwner: root.className, bodyOwner: body.className,
+    removedMarker: root.getAttribute('data-composer-utility-bar-variant') };
+}, id);
+const pixelDifferenceAt = (leftBuffer, rightBuffer, points) => {
+  const left = PNG.sync.read(leftBuffer), right = PNG.sync.read(rightBuffer); let changed = 0;
+  assert.deepEqual([left.width,left.height],[right.width,right.height]);
+  for (const [x,y] of points) {
+    assert.ok(x >= 0 && x < left.width && y >= 0 && y < left.height);
+    const offset = (y * left.width + x) * 4;
+    if ([0,1,2].some(channel => Math.abs(left.data[offset+channel] - right.data[offset+channel]) > 1)) changed++;
+  }
+  return changed;
+};
+const saveHomePreview = async (page, mode) => {
+  const directory = process.env.WUKONG_COMPOSER_CORNERS_PREVIEW_DIRECTORY;
+  if (!directory) return;
+  assert.ok(path.isAbsolute(directory), 'Fixture preview output must be an explicit absolute path');
+  fs.mkdirSync(directory,{recursive:true});
+  const background = fs.readFileSync(new URL('../themes/backgrounds/scenery-01.jpg',import.meta.url)).toString('base64');
+  const preview = await page.addStyleTag({content:`#fixture-wallpaper{background-image:url("data:image/jpeg;base64,${background}");background-size:cover;background-position:center}`});
+  const editor=page.locator('#home-example input'), value=await editor.inputValue();
+  try {
+    await editor.fill('示例输入');
+    await page.screenshot({path:path.join(directory,`${mode}-native-composer-corners-fixture-20261204.png`),animations:'disabled',caret:'hide'});
+  } finally {
+    await editor.fill(value);
+    await preview.evaluate(node=>node.remove());
+  }
+};
+
+test('current home Root and Body use native paint ownership through direct, hosted and attachment layouts', {skip:quotaNativeSkip}, async t => {
+  const native = loadQuotaNative(), browser = await chromium.launch({headless:true});
+  const report = [];
+  try {
+    for (const mode of ['dark','light']) for (const item of homeCases) {
+      const page = await browser.newPage({viewport:{width:900,height:400},colorScheme:mode,reducedMotion:'reduce'});
+      try {
+        await page.setContent(homeFixture(native,item,mode));
+        const style = await page.addStyleTag({content:withoutComposerHighlights(theme).toString()});
+        await page.evaluate(()=>document.documentElement.classList.add('forge-ink-mountain'));
+        const baseline = await homeSnapshot(page), probe = await cornerProbe(page,item.id);
+        assert.equal(probe.removedMarker,null,'The actual updated client no longer emits the retired home marker');
+        assert.equal(probe.rootRadius,'0px','Home Root is genuinely square layout, not a forced rounded fixture');
+        assert.ok(parseFloat(probe.nativeRadius) >= 16,'The real native Body owns its rounded surface');
+        assert.ok(!probe.rootOwner.split(/\s+/).includes(native.composerClasses.ComposerSurface));
+        assert.ok(probe.bodyOwner.split(/\s+/).includes(native.composerClasses.ComposerSurface));
+        const reference = await page.locator('#'+item.id).screenshot({animations:'disabled',caret:'hide'});
+        await style.evaluate((node,css)=>node.textContent=css,previousHomeHighlightTheme());
+        const oldState = await homeSnapshot(page), oldPixels = await page.locator('#'+item.id).screenshot({animations:'disabled',caret:'hide'});
+        assert.match(oldState[item.id].paint[1],/linear-gradient\(/,'The previous selector must reproduce highlight on the square Home Root');
+        assert.equal(oldState[item.id+'-body'].paint[1],'none','The retired selector misses the actual rounded Body');
+        const oldCornerPixels = pixelDifferenceAt(oldPixels,reference,probe.points);
+        assert.ok(oldCornerPixels >= 3,'The negative control must visibly paint outside the native input corner');
+        await style.evaluate((node,css)=>node.textContent=css,theme);
+        const current = await homeSnapshot(page), pixels = await page.locator('#'+item.id).screenshot({animations:'disabled',caret:'hide'});
+        assert.equal(current[item.id].paint[1],'none','The square layout Root no longer paints a highlight');
+        assert.match(current[item.id+'-body'].paint[1],/linear-gradient\(/,'Only the actual rounded Body receives its existing glass highlight');
+        const cornerPixels = pixelDifferenceAt(pixels,reference,probe.points);
+        assert.equal(cornerPixels,0,'The corrected input exterior returns exactly to wallpaper and the native unchanged shadow');
+        for (const id of Object.keys(baseline)) {
+          assert.deepEqual(current[id].geometry,baseline[id].geometry,`${mode}/${item.id}/${id}: preserve geometry, four corners, native corner-shape and font`);
+          assert.deepEqual(current[id].state,baseline[id].state,`${mode}/${item.id}/${id}: preserve editor, attachment and control state`);
+          assert.deepEqual(current[id].paint.filter((_,index)=>index!==1),oldState[id].paint.filter((_,index)=>index!==1),`${mode}/${item.id}/${id}: preserve fill, filter, shadow and ink`);
+          if (![item.id,item.id+'-body'].includes(id)) assert.deepEqual(current[id].paint,baseline[id].paint,`${id}: leave inner input, controls and hosted transport unpainted`);
+        }
+        if (item.hosted) assert.equal(current[item.id+'-transport'].paint[1],'none','The audited single relative transport stays unpainted');
+        if (item.attachments) assert.equal(current[item.id+'-body'].state[0],'multiline','Visible attachments retain the native multiline surface contour');
+        await page.locator('#'+item.id+'-editor').fill('Input remains editable');
+        assert.equal(await page.locator('#'+item.id+'-editor').inputValue(),'Input remains editable');
+        if (item.id==='direct-multiline') await saveHomePreview(page,mode);
+        await style.evaluate((node,css)=>node.textContent=css,withoutComposerHighlights(theme).toString());
+        await page.locator('#'+item.id+'-editor').fill('Fixture draft');
+        await page.locator('#'+item.id+'-editor').evaluate(node=>node.blur());
+        assert.deepEqual(await homeSnapshot(page),baseline,'Removing only the new highlight mapping restores the exact same native material and state');
+        report.push({mode,layout:item.id,oldCornerPixels,cornerPixels});
+      } catch(error) {
+        fs.mkdirSync(artifacts,{recursive:true});
+        await page.screenshot({path:path.join(artifacts,`${mode}-${item.id}-failure.png`),fullPage:true}).catch(()=>{});
+        throw error;
+      } finally {await page.close();}
+    }
+    t.diagnostic(JSON.stringify(report));
+  } finally {await browser.close();}
 });

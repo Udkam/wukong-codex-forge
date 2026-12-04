@@ -80,7 +80,10 @@ const loadLandingNative = () => {
   assert.equal(wrappers.length, 1);
   assert.ok(wrappers[0].source.includes('variant:"home"') && wrappers[0].source.includes('UtilityBarSlot'), 'Home wrapper routes the action bar through the native home slot');
   const composerRecord = [native.composerRoot.record];
-  assert.ok(composerRecord[0].source.includes('data-composer-utility-bar-variant') && composerRecord[0].source.includes('UtilityBarSlot'));
+  const nativeRoot = native.composerRoot.nodes.find(node => node.type === 'CallExpression' && prop(node.arguments[1], 'data-composer-surface-variant'));
+  assert.ok(nativeRoot && composerRecord[0].source.includes('UtilityBarSlot'), 'Home uses its actual native Root and utility slot');
+  assert.equal(prop(nativeRoot.arguments[1], 'data-composer-utility-bar-variant'), undefined, 'The retired home DOM marker must not be restored by a test fixture');
+  assert.ok(native.composerClasses.HomeComposer && native.composerClasses.ComposerSurface, 'Native CSS map retains distinct home layout and actual surface classes');
   const utilitySlot = nodes(composerRecord[0].ast).find(n => n.type === 'Property' && key(n.key) === 'UtilityBarSlot');
   assert.ok(utilitySlot && nodes(utilitySlot).some(n => text(n) === 'bottom-full') && nodes(utilitySlot).some(n => text(n) === 'top-full'), 'Home slot retains native placement, rather than treating home as above');
   const classes = { icon: text(prop(icon.arguments[1], 'className')), title: text(prop(title.arguments[1], 'className')),
@@ -99,15 +102,27 @@ const mountMarkup = native => {
     role: 'group', 'aria-label': 'Composer utility bar', children: element('div', { className: 'flex w-max min-w-full items-center gap-2 p-0.5', children: project }) });
   const rail = native.railRegistry.Item({ id: 'utility-rail', 'data-composer-utility-rail': '', className: 'px-1.5 bg-background-composer-action-bar', variant: 'controls',
     children: element('div', { id: 'utility-row', className: native.classes.row, children: scroll }) });
-  const composer = native.renderComposerRoot({ id: 'composer-surface', utilityBarVariant: 'home', surfaceVariant: 'default', layout: 'multiline',
-    children: native.renderComposerBody({ layout: 'multiline', children: element('textarea', { id: 'message', role: 'textbox', 'aria-label': 'Fixture message', rows: 2 }) }) });
+  const context = native.harness.load(native.composerRoot.record.id).k, jsxTransport = native.harness.modules.ABep;
+  const originalJsx = jsxTransport.jsx; let actualContext;
+  jsxTransport.jsx = (tag, props) => { if (tag === context) actualContext = props.value; return originalJsx(tag, props); };
+  const options = { utilityBarVariant: 'home', surfaceVariant: 'default', layout: 'multiline' };
+  try { native.renderComposerRoot({ ...options, children: null }); } finally { jsxTransport.jsx = originalJsx; }
+  assert.ok(actualContext?.isHome && actualContext.radiusVariant, 'The actual home Root publishes the Body context');
+  const hadContext = native.harness.contexts.has(context), previousContext = native.harness.contexts.get(context);
+  let composer;
+  native.harness.contexts.set(context, actualContext);
+  try {
+    const body = native.renderComposerBody({ layout: 'multiline', children: element('textarea', { id: 'message', role: 'textbox', 'aria-label': 'Fixture message', rows: 2 }) });
+    body.props.id = 'composer-body';
+    composer = native.renderComposerRoot({ ...options, children: body }); composer.props.id = 'composer-surface';
+  } finally { if (hadContext) native.harness.contexts.set(context, previousContext); else native.harness.contexts.delete(context); }
   return quotaHtml([element('div', { id: 'hero-motion', className: native.classes.hero, children: [icon, heading] }),
     element('div', { id: 'composer-host', 'data-codex-composer-root': '', children: [element('div', { id: 'utility-position', className: 'relative z-0', children: rail }), composer] })]);
 };
 const fixture = (native, mode) => `<html class="electron-${mode}" data-theme="${mode}" data-codex-os="win32" data-codex-window-type="electron" style="color-scheme:${mode}"><head><style>${native.css}</style><style>
   body{margin:0;background:#47789b}main{min-height:760px;padding:60px 28px;box-sizing:border-box}#mount{max-width:760px;margin:auto;padding:28px 0}#hero-motion{min-height:180px}#composer-host{max-width:620px;margin:70px auto 0}#message{display:block;width:100%;min-height:90px;padding:14px;resize:none;box-sizing:border-box;background:transparent}#utility-position{margin:0 8px}#utility-scroll{min-width:0}#fixture-label{font:12px sans-serif;text-align:center;margin:0 0 30px;color:CanvasText}
   </style></head><body><div id="root"><main data-app-shell-main-surface="default"><div id="mount"><p id="fixture-label">Native presentation fixture · not a desktop screenshot</p><div id="late"></div></div></main></div></body></html>`;
-const geometry = page => page.locator('#home-icon,#home-title,#hero-project,#utility-position,#utility-rail,#utility-row,#utility-scroll,#utility-project,#composer-surface,#message').evaluateAll(elements => elements.map(e => {
+const geometry = page => page.locator('#home-icon,#home-title,#hero-project,#utility-position,#utility-rail,#utility-row,#utility-scroll,#utility-project,#composer-surface,#composer-body,#message').evaluateAll(elements => elements.map(e => {
   const r = e.getBoundingClientRect(), s = getComputedStyle(e); return { id: e.id, rect: [r.x, r.y, r.width, r.height], font: s.font, padding: s.padding, border: s.borderWidth, radius: s.borderRadius, overflow: s.overflow };
 }));
 const paint = page => page.evaluate(() => {

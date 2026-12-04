@@ -95,9 +95,13 @@ export const loadBrowserSurfaceNative = () => {
     return Object.fromEntries(assignment.right.properties.map(property => [key(property.key), cssLiteral(bundle, newTab, property.value)]));
   };
   const newTabStyle = resolveStyle(newTabNode), newTabInnerStyle = resolveStyle(newTabInner);
-  assert.deepEqual(Object.keys(newTabStyle).sort(), ['paddingBottom', 'scrollPaddingBottom', 'scrollPaddingTop']);
-  assert.deepEqual(newTabInnerStyle, { paddingTop: `max(25cqh, ${newTabStyle.scrollPaddingTop})` });
-  assert.equal(newTabStyle.paddingBottom, `max(calc(var(--spacing) * 8), ${newTabStyle.scrollPaddingBottom})`);
+  // The scroll viewport owns scroll insets; the inner launcher content now
+  // owns both physical padding edges. Copy each actual style to its own node.
+  assert.deepEqual(Object.keys(newTabStyle).sort(), ['scrollPaddingBottom', 'scrollPaddingTop']);
+  assert.deepEqual(newTabInnerStyle, {
+    paddingTop: `max(25cqh, ${newTabStyle.scrollPaddingTop})`,
+    paddingBottom: `max(calc(var(--spacing) * 8), ${newTabStyle.scrollPaddingBottom})`
+  });
   const launcherRegistry = unique(bundle.findModules(['AddressInput', 'Page']), record => nodes(record.ast).some(node =>
     node.type === 'ObjectExpression' && prop(node, 'AddressInput') && prop(node, 'Page')), 'launcher page registry');
   const launcherEntryCall = callToExport(bundle, launcherRegistry, newTab, Object.keys(bundle.exports(newTab))[0]);
@@ -204,9 +208,13 @@ export const loadBrowserSurfaceNative = () => {
   const rightPanelClass = rightPanelFn.nodes.map(text).find(value => value.startsWith('relative z-') && value.includes('h-full min-h-0 shrink-0 overflow-visible'));
   assert.ok(rightPanelClass, 'Native right-panel presentation class changed');
   const paneSurfaceCall = rightPanelFn.nodes.find(node => node.type === 'CallExpression' && prop(node.arguments[1], 'showBorder') && prop(node.arguments[1], 'resizer'));
-  const paneSurfaceRecord = bundle.module(bundle.imports(workspace)[paneSurfaceCall.arguments[0].object.name].id);
-  const paneSurfaceExport = bundle.exports(paneSurfaceRecord)[key(paneSurfaceCall.arguments[0].property)];
-  const paneSurfaceFn = nativeFunction(paneSurfaceRecord, paneSurfaceExport.start);
+  // The pane presentation moved into the workspace module. Follow its real
+  // local JSX binding instead of assuming a separately imported component.
+  assert.equal(paneSurfaceCall.arguments[0].type, 'Identifier', 'Native pane presentation is a local component');
+  const paneSurfaceDeclaration = unique(ownNodes(workspace.ast), node =>
+    node.type === 'FunctionDeclaration' && node.id.name === paneSurfaceCall.arguments[0].name,
+  'local pane presentation declaration');
+  const paneSurfaceFn = nativeFunction(workspace, paneSurfaceDeclaration.start);
   const paneSurfaceClass = paneSurfaceFn.nodes.map(text).find(value => value === 'absolute top-0 bottom-0');
   const paneSurfaceClipClass = paneSurfaceFn.nodes.map(text).find(value => value === 'absolute inset-0 min-h-0 min-w-0 overflow-hidden');
   const paneContentClass = rightPanelFn.nodes.map(text).find(value => value.startsWith('flex h-full min-h-0 min-w-0 flex-col overflow-hidden overscroll-y-contain'));

@@ -5,15 +5,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { PNG } from 'pngjs';
+import postcss from 'postcss';
 import { createTranscriptOcclusion, RESTORE_EXPRESSION } from '../runtime/injection-plan-v13.mjs';
-import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, presentationHarness } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
 import { quotaHtml } from './native-quota-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
 const archive = process.env.CODEX_LOCAL_ASAR || path.join(process.env.ProgramFiles || '', 'WindowsApps', provenance.packageDirectoryName, provenance.asarRelativePath);
 const skip = !fs.existsSync(archive) && 'Requires the installed native ASAR; CODEX_LOCAL_ASAR selects an updated client';
-const artifacts = fileURLToPath(new URL('../work/composer-occlusion-20261125/transcript-tests/', import.meta.url));
+const artifacts = fileURLToPath(new URL('../work/composer-corners-20261204/transcript-tests/', import.meta.url));
 const attribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const marker = 'data-forge-transcript-occlusion';
 const maskProperty = '--forge-transcript-mask';
@@ -57,6 +58,48 @@ const loadNative = () => {
   };
   assert.ok(record.source.includes('--thread-scroll-padding-bottom') && record.source.includes('--thread-scroll-seeded-padding-bottom') &&
     record.source.includes('16*('), 'The native measured and seeded footer-height interfaces must remain present');
+  const primitives = one(bundle.findModules(['"data-composer-surface-variant"', '"data-composer-body"']),
+    'The current composer Root/Body presentation remains unique');
+  const composerRoot = nativeFunction(primitives, '"data-composer-surface-variant"');
+  const composerBody = nativeFunction(primitives, '"data-composer-body"');
+  const surfaceBinding = renderer => one(renderer.nodes.filter(node => node.type === 'VariableDeclarator' &&
+    node.init?.type === 'LogicalExpression' && node.init.operator === '&&' &&
+    key(node.init.right?.property) === 'ComposerSurface'), 'A renderer has one conditional native paint class').init;
+  const rootSurface = surfaceBinding(composerRoot), bodySurface = surfaceBinding(composerBody);
+  assert.equal(rootSurface.left.type, 'Identifier');
+  const nonHome = one(composerRoot.nodes.filter(node => node.type === 'VariableDeclarator' &&
+    node.id.name === rootSurface.left.name), 'The Root paint condition has one local binding').init;
+  assert.equal(nonHome?.operator, '!', 'Only non-home Root owns its paint');
+  const homeCondition = one(composerRoot.nodes.filter(node => node.type === 'VariableDeclarator' &&
+    node.id.name === nonHome.argument?.name), 'The home layout condition has one source binding').init;
+  assert.ok(homeCondition?.type === 'BinaryExpression' && homeCondition.operator === '===' &&
+    [homeCondition.left, homeCondition.right].some(node => text(node) === 'home'),
+  'Root paint remains conditional on the actual home utility layout');
+  const isHome = composerBody.nodes.filter(node => node.type === 'VariableDeclarator' && node.id.type === 'ObjectPattern')
+    .flatMap(node => node.id.properties).find(node => key(node.key) === 'isHome');
+  assert.equal(bodySurface.left.name, isHome?.value?.name, 'Only home Body owns its native paint');
+  const cssImport = bundle.imports(primitives)[bodySurface.right.object?.object?.name];
+  assert.ok(cssImport, 'The actual native paint class stays bound to its CSS map import');
+  const cssRecord = bundle.module(cssImport.id), cssMap = nativeObject(cssRecord, bundle.exports(cssRecord).A);
+  assert.equal(key(rootSurface.right.property), 'ComposerSurface');
+  assert.equal(rootSurface.right.object.object.name, bodySurface.right.object.object.name, 'Root and Body share one actual paint CSS import');
+  assert.equal(key(rootSurface.right.object.property), key(bodySurface.right.object.property), 'Root and Body share one actual paint class map export');
+  Object.assign(classes, { composerRoot: cssMap.ComposerLayoutRoot, composerBody: cssMap.ComposerLayoutBody,
+    composerSurface: cssMap.ComposerSurface, homeComposer: cssMap.HomeComposer,
+    defaultSurface: cssMap.DefaultSurface, homeSurface: cssMap.HomeDefaultSurface,
+    attachments: cssMap.ComposerLayoutAttachments, singleRadius: cssMap.SingleRadiusSurface });
+  for (const value of Object.values(classes)) assert.ok(value, 'All fixture classes must come from current native source');
+  const composerCss = bundle.stylesheetAssets('.' + classes.composerSurface)[0];
+  assert.ok(composerCss, 'The real ComposerSurface stylesheet exists');
+  const paintRules = [];
+  postcss.parse(bundle.read(composerCss)).walkRules(rule => {
+    if (rule.selector === '.' + classes.composerSurface) paintRules.push(rule);
+  });
+  assert.ok(paintRules.some(rule => rule.nodes.some(node => node.prop === 'background-color' &&
+    node.value === 'var(--composer-layout-surface-fill)')), 'The actual surface owns its fill');
+  const base = bundle.baseStylesheets().map(asset => bundle.read(asset)).join('\n');
+  assert.match(base, /@property --composer-surface-border-radius\{[^}]*inherits:false;/,
+    'The native per-surface radius remains non-inherited; layout Root must not supply the Body outline');
   const sharedCss = bundle.stylesheetAssets(`.${classes.scroller}`)[0];
   assert.ok(sharedCss, 'The installed native scroll/footer stylesheet must exist');
   const railRecord = one(bundle.findModules(['"data-composer-rail-item"', '"data-composer-rail"']), 'The native Rail/Item registry remains unique');
@@ -96,7 +139,7 @@ const loadNative = () => {
   const railCss = bundle.stylesheetAssets('.' + railClass)[0]; assert.ok(railCss, 'The installed native Rail stylesheet exists');
   assert.ok(bundle.read(railCss).includes('overflow:clip') && bundle.read(railCss).includes('border-start-start-radius'),
     'The attached rail owns ancestor clipping and logical corner radii');
-  const sheets = new Set([...bundle.baseStylesheets(), sharedCss, railCss]);
+  const sheets = new Set([...bundle.baseStylesheets(), sharedCss, railCss, composerCss]);
   cached = { classes, css: `${bundle.layerOrder}\n${[...sheets].map(asset => bundle.read(asset)).join('\n')}`, record, renderNativeRail };
   return cached;
 };
@@ -104,18 +147,25 @@ const loadNative = () => {
 // Only source-proven native layout classes and semantic ownership are copied.
 // Test content, wallpaper, input slots and rail dimensions are deterministic;
 // no native app hooks, business state, chat data or application module runs.
-const fixture = (native, { compact = false, rows = 65, mode = 'dark' } = {}) => {
+const fixture = (native, { compact = false, rows = 65, mode = 'dark', home = false, transport = false, nested = false, bodyLayout = 'multiline' } = {}) => {
   const c = native.classes;
   const messages = Array.from({ length: rows }, (_, index) => `<button class="fixture-message" id="message-${index}"><span>Paragraph ${index + 1}: readable text and a long mathematical expression.</span></button>`).join('');
   const transcript = `<div id="transcript" class="${attribute(c.wrapper)}" style="--fixture-user-style:retained"><div id="message-content" data-thread-user-message-navigation-content="true" class="${c.transcript} relative flex flex-1 shrink-0 flex-col w-full pb-8">${messages}</div><div aria-hidden="true" class="pointer-events-none mt-auto w-full shrink-0" style="height:var(--thread-scroll-padding-bottom)"></div></div>`;
-  const footer = `<div id="footer-shell" class="${c.footer} pointer-events-none absolute inset-x-0 bottom-0 z-20"><div id="footer" data-thread-scroll-footer="true" class="relative w-full shrink-0 after:block after:h-(--thread-composer-bottom-inset)"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true" class="relative z-10 flex flex-col *:pointer-events-auto"><div id="composer" data-composer-body data-composer-surface-variant="default"><textarea id="editor" aria-label="Fixture input">Fixture draft</textarea><button id="send">Send</button></div></div></div></div>`;
+  const controls = '<textarea id="editor" aria-label="Fixture input">Fixture draft</textarea><button id="send">Send</button>';
+  const body = `<div ${home ? 'id="composer"' : 'id="thread-body"'} data-composer-body ${home ? 'data-composer-layout="' + bodyLayout + '"' : ''} class="${c.composerBody}${home ? ' ' + c.composerSurface + ' ' + c.homeSurface : ''}">${controls}</div>`;
+  const nestedComposer = nested ? `<div id="nested-composer" class="${c.composerRoot} ${c.composerSurface} ${c.singleRadius}" data-composer-surface-variant="secondary" data-composer-radius-variant="single-line" data-composer-layout="single-line"><div id="nested-body" data-composer-body class="${c.composerBody}">Nested composer surface</div></div>` : '';
+  const contents = nestedComposer + (transport ? `<div id="composer-transport" class="relative">${body}</div>` : body);
+  const composer = `<div id="${home ? 'home-root' : 'composer'}" class="${c.composerRoot} ${home ? c.homeComposer : c.composerSurface + ' ' + c.defaultSurface}" data-composer-surface-variant="default" data-composer-radius-variant="default" data-composer-layout="multiline">${contents}</div>`;
+  const footer = `<div id="footer-shell" class="${c.footer} pointer-events-none absolute inset-x-0 bottom-0 z-20"><div id="footer" data-thread-scroll-footer="true" class="relative w-full shrink-0 after:block after:h-(--thread-composer-bottom-inset)"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true" class="relative z-10 flex flex-col *:pointer-events-auto">${composer}</div></div></div>`;
   const scroller = `<div id="scroller" data-mcp-app-scroll-host="true" class="${c.scroller} thread-scroll-container overflow-x-hidden overflow-y-auto flex flex-col ${compact ? 'min-h-0 flex-1' : 'h-full'}" style="--thread-scroll-padding-bottom:154px">${transcript}${compact ? '' : footer}</div>`;
   return `<html class="forge-ink-mountain electron-${mode}" data-theme="${mode}" data-forge-native-theme="${mode}" data-forge-background-ready="true" data-codex-window-type="electron"><head><style>${native.css}</style><style>${theme}</style><style>
     body{margin:0;font-family:Arial,sans-serif}#fixture-wallpaper{position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(117deg,#173345 0 23px,#496979 23px 49px)}
     #root{position:relative;height:100vh;padding:20px}#layout{position:relative;width:min(760px,calc(100vw - 40px));height:560px;--fixture-composer-height:138px}
     #layout.compact{display:flex;flex-direction:column}#scroller{scroll-behavior:auto;overflow-anchor:none}
     #message-content{padding-inline:12px}.fixture-message{display:block;flex:none;width:100%;height:32px;padding:0 8px;border:0;border-radius:0;text-align:left;color:#fff;background:repeating-linear-gradient(0deg,#df36c6 0 3px,transparent 3px 12px);font-size:15px;line-height:32px}
-    #composer{position:relative;margin-inline:54px;height:var(--fixture-composer-height);padding:14px 18px;border:0;border-radius:24px;background:rgba(46,65,78,.65);backdrop-filter:none}
+    #composer,#home-root{--composer-radius:24px;margin-inline:54px}#composer{position:relative;height:var(--fixture-composer-height);padding:14px 18px;border:0;outline:none;backdrop-filter:none}#home-root #composer{margin-inline:0}
+    #composer[data-composer-layout="single-line"] #editor{height:32px}
+    #nested-composer{position:absolute;top:-72px;left:32px;z-index:30;width:240px;height:52px;padding:10px;outline:none;backdrop-filter:none}
     #editor{display:block;width:100%;height:64px;resize:none;padding:0;border:0;outline:0;background:transparent;color:#fff;caret-color:transparent}
     #send{position:absolute;right:16px;bottom:12px;padding:6px 12px;border:0;border-radius:20px;color:white;background:#2866b8}
     .fixture-rail{position:absolute;z-index:25;left:54px;right:54px;height:38px;padding:8px 16px;border-radius:18px;background:rgba(46,65,78,.72);color:white;pointer-events:auto}
@@ -135,7 +185,8 @@ const install = async (page, source = createTranscriptOcclusion.toString()) => {
   await settle(page);
 };
 const geometry = page => page.evaluate(() => {
-  const ids = ['scroller', 'transcript', 'message-content', 'footer-shell', 'footer', 'composer', 'editor', 'send'];
+  const ids = ['scroller', 'transcript', 'message-content', 'footer-shell', 'footer', 'composer', 'editor', 'send',
+    'home-root', 'composer-transport', 'nested-composer', 'nested-body'].filter(id => document.getElementById(id));
   return Object.fromEntries(ids.map(id => {
     const element = document.getElementById(id), rect = element.getBoundingClientRect(), style = getComputedStyle(element);
     return [id, { rect: [rect.x, rect.y, rect.width, rect.height], scrollHeight: element.scrollHeight,
@@ -275,11 +326,63 @@ const savePreview = async (page, mode) => {
   const cleanInk = await page.addStyleTag({ content: '.fixture-message{background:transparent!important}#fixture-wallpaper{background-image:url("data:image/jpeg;base64,' + wallpaper + '");background-size:cover;background-position:center}' });
   try {
     const clip = await page.locator('#layout').boundingBox();
-    await page.screenshot({ path: path.join(directory, `${mode}-transcript-occlusion-fixture-20261125.png`), clip, animations: 'disabled', caret: 'hide' });
+    await page.screenshot({ path: path.join(directory, `${mode}-transcript-occlusion-fixture-20261204.png`), clip, animations: 'disabled', caret: 'hide' });
   } finally {
     await cleanInk.evaluate(element => element.remove());
     await page.evaluate(() => { document.getElementById('native-rail').remove(); window.occlusion.refresh(); });
   }
+};
+// Classify the native painted silhouette against wallpaper rather than
+// guessing a CSS used radius (the native single-line radius can be infinity).
+const nativeSurfacePoints = async (page, id = 'composer') => {
+  const shape = await page.locator('#' + id).evaluate(element => {
+    const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
+    const radii = [style.borderTopLeftRadius, style.borderTopRightRadius,
+      style.borderBottomRightRadius, style.borderBottomLeftRadius].map(value => Math.min(
+        parseFloat(value), rect.width / 2, rect.height / 2));
+    return { radii, width: rect.width, height: rect.height,
+      clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
+  });
+  await page.locator('#transcript').evaluate(element => element.style.setProperty('visibility', 'hidden', 'important'));
+  const shadow = await page.locator('#' + id).evaluate(element => {
+    const previous = [element.style.getPropertyValue('box-shadow'), element.style.getPropertyPriority('box-shadow')];
+    // Elevation intentionally paints beyond the border contour. Classify only
+    // the native surface itself, then restore the original shadow before QA.
+    element.style.setProperty('box-shadow', 'none', 'important'); return previous;
+  });
+  let shown, absent;
+  try {
+    shown = await page.screenshot({ clip: shape.clip, animations: 'disabled', caret: 'hide' });
+    await page.locator('#' + id).evaluate(element => element.style.setProperty('visibility', 'hidden', 'important'));
+    absent = await page.screenshot({ clip: shape.clip, animations: 'disabled', caret: 'hide' });
+  } finally {
+    await page.locator('#' + id).evaluate((element, shadow) => {
+      element.style.removeProperty('visibility');
+      if (shadow[0]) element.style.setProperty('box-shadow', ...shadow);
+      else element.style.removeProperty('box-shadow');
+    }, shadow);
+    await page.locator('#transcript').evaluate(element => element.style.removeProperty('visibility'));
+  }
+  const painted = pixels(shown), clear = pixels(absent), exterior = [], interior = [];
+  const delta = (x, y) => {
+    const offset = (y * painted.width + x) * 4;
+    return Math.max(...[0, 1, 2].map(channel => Math.abs(painted.data[offset + channel] - clear.data[offset + channel])));
+  };
+  for (let y = 2; y < painted.height - 2; y++) for (let x = 2; x < painted.width - 2; x++) {
+    // Keep the established two-pixel tolerance on curved native/SVG AA, in
+    // both directions. A rectangular mask still removes many exterior pixels.
+    let allInside = true, allOutside = true;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const value = delta(x + dx, y + dy); allInside &&= value > 4; allOutside &&= value <= 1;
+    }
+    if (allInside) interior.push([x, y]);
+    const corner = x < shape.radii[0] && y < shape.radii[0] ||
+      x > painted.width - shape.radii[1] && y < shape.radii[1] ||
+      x > painted.width - shape.radii[2] && y > painted.height - shape.radii[2] ||
+      x < shape.radii[3] && y > painted.height - shape.radii[3];
+    if (allOutside && corner) exterior.push([x, y]);
+  }
+  return { ...shape, exterior, interior };
 };
 const withPage = async (browser, name, options, body) => {
   const page = await browser.newPage({ viewport: { width: 920, height: 640 }, colorScheme: options.mode || 'dark', reducedMotion: 'reduce' });
@@ -435,6 +538,79 @@ test('transcript occlusion separates wallpaper and controls from scrolling messa
           const rect = element.getBoundingClientRect(); return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest('[data-composer-rail-item]')?.id;
         });
         assert.equal(at, 'native-goal', 'The original foreground native rail remains the click owner');
+        await page.evaluate(() => window.occlusion.dispose());
+      });
+    });
+
+    await t.test('home Body owns the rounded mask through direct, transport and nested composer layouts', async () => {
+      for (const mode of ['dark', 'light']) for (const variant of ['direct', 'transport', 'nested']) {
+        await withPage(browser, `home-${mode}-${variant}`, { mode, home: true, transport: variant !== 'direct', nested: variant === 'nested' }, async page => {
+          await page.locator('#scroller').evaluate(element => { element.scrollTop = 420; });
+          const before = await geometry(page), silhouette = await nativeSurfacePoints(page);
+          assert.ok(silhouette.exterior.length > 20 && silhouette.interior.length > 500,
+            'Current native Body has a painted interior and unpainted rounded corners: ' + JSON.stringify({ radii: silhouette.radii, interior: silhouette.interior.length, exterior: silhouette.exterior.length }));
+          assert.equal(await page.locator('#home-root').evaluate(element => getComputedStyle(element).borderRadius), '0px',
+            'Home Root remains the native square layout carrier');
+          assert.equal(await page.locator('#home-root').evaluate(element => getComputedStyle(element).getPropertyValue('--composer-surface-border-radius').trim()), '0px',
+            'The per-surface radius does not inherit from the actual painted Body');
+          await install(page); const snapshot = await state(page); assertMask(snapshot);
+          assert.ok(snapshot.targets.includes('composer'), 'Observe the current actual home Body paint owner');
+          assert.ok(!snapshot.targets.includes('home-root') && !snapshot.targets.includes('composer-transport'),
+            'Neither the square home Root nor its transparent hosted transport becomes a mask surface');
+          if (variant === 'nested') {
+            assert.ok(snapshot.targets.includes('nested-composer') && !snapshot.targets.includes('nested-body'),
+              'An independent nested non-home Root owns its paint instead of stealing the outer home Body');
+          }
+          assert.deepEqual(await geometry(page), before, 'Home ownership preserves input, transport, nested controls and scroll geometry');
+          const after = await capture(page), identity = await compositedReference(page, () => capture(page));
+          assert.ok(differenceAt(after, identity, silhouette.exterior) <= 2,
+            'A square layout-Root mask must not swallow text outside the real home Body corners');
+          assert.ok(differenceAt(after, await wallpaperOnly(page), silhouette.interior) <= 2,
+            'The actual home Body interior shows wallpaper beneath unchanged glass');
+          const side = await screenshotSide(page), sideReference = await compositedReference(page, () => screenshotSide(page));
+          assert.equal(difference(side, sideReference), 0, 'Text beside the home input remains unchanged');
+          await page.locator('#editor').fill('Home draft remains editable');
+          assert.equal(await page.locator('#editor').inputValue(), 'Home draft remains editable');
+          await page.locator('#send').click();
+          assert.equal(await page.locator('#send').evaluate(element => element === document.activeElement), true);
+          await page.evaluate(() => window.occlusion.dispose());
+          assert.equal(await page.locator(`[${marker}]`).count(), 0);
+        });
+      }
+    });
+
+    await t.test('native home single-line and attachment radii update without borrowing the Root radius', async () => {
+      for (const compact of [false, true]) await withPage(browser, `home-radius-${compact}`, {
+        home: true, transport: true, compact, bodyLayout: 'single-line'
+      }, async page => {
+        await page.locator('#layout').evaluate(element => element.style.setProperty('--fixture-composer-height', '96px'));
+        await page.locator('#scroller').evaluate(element => { element.scrollTop = 480; });
+        const initialGeometry = await geometry(page), capsule = await nativeSurfacePoints(page);
+        assert.ok(capsule.radii[0] >= 45, 'The actual single-line surface uses its native capsule radius');
+        await install(page); assertMask(await state(page));
+        assert.deepEqual(await geometry(page), initialGeometry);
+        let after = await capture(page), identity = await compositedReference(page, () => capture(page));
+        assert.ok(differenceAt(after, identity, capsule.exterior) <= 2, 'Capsule corner exterior remains visible');
+        const previousMask = (await state(page)).image;
+        await page.locator('#composer').evaluate((element, attachmentClass) => {
+          const attachment = document.createElement('div'); attachment.id = 'visible-attachment';
+          attachment.className = attachmentClass; attachment.setAttribute('data-visible-attachments', '');
+          attachment.style.height = '10px'; element.prepend(attachment);
+          document.getElementById('layout').style.setProperty('--fixture-composer-height', '156px');
+        }, loadNative().classes.attachments);
+        const grownGeometry = await geometry(page), attached = await nativeSurfacePoints(page);
+        assert.equal(attached.radii[0], 24, 'The native attachment selector changes the Body to its multiline corner radius');
+        await page.evaluate(() => window.occlusion.handleResize([{ target: document.getElementById('composer') }]));
+        assertMask(await state(page));
+        assert.notEqual((await state(page)).image, previousMask, 'A real surface resize rebuilds its current rounded silhouette');
+        assert.deepEqual(await geometry(page), grownGeometry, 'Measuring the new native radius does not mutate input layout');
+        after = await capture(page); identity = await compositedReference(page, () => capture(page));
+        assert.ok(differenceAt(after, identity, attached.exterior) <= 2, 'Attachment corners retain text outside the actual Body');
+        const interiorDifference = differenceAt(after, await wallpaperOnly(page), attached.interior);
+        assert.ok(interiorDifference <= 2, 'Attachment input interior remains isolated: ' + interiorDifference);
+        await page.setViewportSize({ width: 740, height: 700 });
+        await page.evaluate(() => window.occlusion.handleResize([{ target: document.getElementById('scroller') }]));
+        assertMask(await state(page));
         await page.evaluate(() => window.occlusion.dispose());
       });
     });

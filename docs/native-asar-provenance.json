@@ -1,11 +1,17 @@
 {
   "schemaVersion": 1,
   "packageName": "OpenAI.Codex",
-  "packageVersion": "26.1120.5083.0",
-  "packageDirectoryName": "OpenAI.Codex_26.1120.5083.0_x64__2p2nqsd0c76g0",
-  "asarRelativePath": "app/resources/app.asar",
-  "sizeBytes": 402894214,
-  "sha256": "7B5175D7932E26F8FCA91FB0B25BC85E424304CE368C8CE21A68B1BE2C174B28",
-  "capturedAt": "2026-11-25",
-  "captureMode": "current installed thread scroll/composer/rail audit and native component contract verification"
+  "packageVersion": "26.1123.13983.0",
+  "packageDirectoryName": "OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0",
+  "asarRelativePath": "app/resources/webview.asar",
+  "sizeBytes": 374771629,
+  "sha256": "5609FFC31BE92C3FEA3193BEC625386595BDB74B84C48916C096D6EBE191C578",
+  "shellArchive": {
+    "asarRelativePath": "app/resources/app.asar",
+    "sizeBytes": 25459599,
+    "sha256": "3242972EDAA620CCB7D50A7BD5CC6C62815D0334ADE4303808911E483AE8AED9",
+    "internalPackageVersion": "26.1123.101703"
+  },
+  "capturedAt": "2026-12-04",
+  "captureMode": "read-only installed renderer archive audit; shell identity is recorded separately after the native webview archive split"
 }
